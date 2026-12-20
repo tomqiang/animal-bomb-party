@@ -1,0 +1,35 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/game/GameController.gd" id="1_controller"]
+[ext_resource type="Script" path="res://scripts/game/Arena.gd" id="2_arena"]
+[ext_resource type="Script" path="res://scripts/core/AudioDirector.gd" id="3_audio"]
+[ext_resource type="Script" path="res://scripts/visual/ForestParallax.gd" id="4_parallax"]
+[ext_resource type="Script" path="res://scripts/visual/ForegroundFoliage.gd" id="5_foliage"]
+
+[node name="Game" type="Node2D"]
+script = ExtResource("1_controller")
+
+[node name="BackgroundLayer" type="Node2D" parent="."]
+script = ExtResource("4_parallax")
+
+[node name="Arena" type="Node2D" parent="."]
+script = ExtResource("2_arena")
+
+[node name="Actors" type="Node2D" parent="."]
+
+[node name="Bombs" type="Node2D" parent="."]
+
+[node name="Effects" type="Node2D" parent="."]
+
+[node name="Pickups" type="Node2D" parent="."]
+
+[node name="PropFrontLayer" type="Node2D" parent="."]
+script = ExtResource("5_foliage")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(960, 540)
+
+[node name="AudioDirector" type="Node" parent="."]
+script = ExtResource("3_audio")
+
+[node name="HUD" type="CanvasLayer" parent="."]

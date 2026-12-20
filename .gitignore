@@ -1,0 +1,8 @@
+# Godot-generated local state
+.godot/
+.import/
+
+# Exported builds and local tooling
+build/
+exports/
+*.tmp
