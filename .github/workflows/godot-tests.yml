@@ -1,0 +1,31 @@
+name: Godot tests
+
+# Runs the headless tests on every push and pull request, with the same Godot
+# version the project uses.
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: 4.7.1-stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -sSL -o sums.txt "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/SHA512-SUMS.txt"
+          grep " Godot_v${GODOT_VERSION}_linux.x86_64.zip$" sums.txt | sed "s/Godot_v${GODOT_VERSION}_linux.x86_64.zip/godot.zip/" | sha512sum -c -
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+      - name: Import project
+        run: ./godot --headless --path . --import
+      - name: Smoke test
+        run: ./godot --headless --path . --script res://tests/SmokeTest.gd
+      - name: Party pacing test
+        run: ./godot --headless --path . --script res://tests/PartyPacingTest.gd
+      - name: Computer opponent test
+        run: ./godot --headless --path . --fixed-fps 60 --script res://tests/VersusBotTest.gd

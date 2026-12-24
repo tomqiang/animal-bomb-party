@@ -37,6 +37,7 @@ var queued_flame_hits: Array[AnimalPlayer] = []
 var configured_lives_per_player: int = 1
 var configured_rounds_to_win: int = VersusCatalog.ROUNDS_TO_WIN
 var configured_round_time_seconds: float = -1.0
+var last_draw_by_timeout: bool = false
 
 func configure(new_ruleset: int, new_map_index: int, lives_per_player: int = 1, rounds_to_win: int = VersusCatalog.ROUNDS_TO_WIN, round_time_seconds: float = -1.0) -> void:
 	ruleset = new_ruleset
@@ -59,6 +60,7 @@ func begin_round(round_players: Array[AnimalPlayer]) -> void:
 	p1_lives = starting_lives
 	p2_lives = starting_lives
 	round_state = RoundState.ACTIVE
+	last_draw_by_timeout = false
 	result_time_left = 0.0
 	bubble_time_left = 0.0
 	pressure_time_left = PRESSURE_INTERVAL
@@ -74,6 +76,7 @@ func tick(delta: float) -> void:
 				if VersusCatalog.is_party_ruleset(ruleset):
 					begin_sudden_death()
 				else:
+					last_draw_by_timeout = true
 					resolve_round(0, true)
 		RoundState.BUBBLE:
 			tick_bubble(delta)
@@ -214,7 +217,7 @@ func handle_pressure_cells(pressure_cells: Array[Vector2i]) -> void:
 	if round_state != RoundState.SUDDEN_DEATH:
 		return
 	for player in players:
-		if player.is_active() and pressure_cells.has(player.cell):
+		if player.is_active() and (pressure_cells.has(player.cell) or pressure_cells.has(player.target_cell)):
 			queue_flame_hit(player)
 	resolve_queued_flame_hits()
 

@@ -52,7 +52,7 @@ func _draw() -> void:
 	draw_circle(Vector2(0, -34), 4.2 + pulse * 2.0, Color("fff0a1"))
 
 func replan() -> void:
-	var danger := arena.danger_cells()
+	var danger := arena.danger_cells(true)
 	# Survival comes first. An enemy in a predicted blast path abandons every
 	# other objective and heads to the closest reachable safe tile.
 	if danger.has(cell):

@@ -23,6 +23,7 @@ signal versus_time_next_requested
 signal versus_items_next_requested
 signal versus_config_done_requested
 signal versus_config_reset_requested
+signal versus_opponent_next_requested
 
 var mission_label := Label.new()
 var objective_label := Label.new()
@@ -88,6 +89,7 @@ var versus_time_button := Button.new()
 var versus_items_button := Button.new()
 var versus_config_done_button := Button.new()
 var versus_config_reset_button := Button.new()
+var versus_opponent_button := Button.new()
 
 func _ready() -> void:
 	layer = 10
@@ -206,7 +208,7 @@ func build_hud() -> void:
 	configure_label(help_label, 14, Color("d9f4ff"))
 	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help_label.size = Vector2(850, 27)
-	help_label.text = "P1 WASD + F/Space · 救援 E    P2 方向键 + Ctrl/Slash · 救援 Shift    Esc 暂停 · F11 全屏"
+	help_label.text = "P1 WASD + F/Space · 救援 E    P2 方向键 + %s · 救援 Shift    Esc 暂停 · F11 全屏" % InputAdapter.p2_bomb_key_label()
 	help_panel.add_child(help_label)
 
 	configure_label(toast_label, 30, Color("fff3a8"))
@@ -392,7 +394,8 @@ func build_menu() -> void:
 	configure_menu_button(versus_items_button, _on_versus_items_pressed, "selector_warm")
 	configure_menu_button(versus_config_done_button, _on_versus_config_done_pressed, "versus")
 	configure_menu_button(versus_config_reset_button, _on_versus_config_reset_pressed, "selector")
-	for button in [primary_button, level_button, p1_button, p2_button, versus_rule_button, versus_map_button, versus_config_button, versus_button, boss_button, guide_button, fullscreen_button, return_menu_button, versus_lives_button, versus_rounds_button, versus_time_button, versus_items_button, versus_config_done_button, versus_config_reset_button]:
+	configure_menu_button(versus_opponent_button, _on_versus_opponent_pressed, "player_two")
+	for button in [primary_button, level_button, p1_button, p2_button, versus_rule_button, versus_map_button, versus_config_button, versus_button, boss_button, guide_button, fullscreen_button, return_menu_button, versus_lives_button, versus_rounds_button, versus_time_button, versus_items_button, versus_config_done_button, versus_config_reset_button, versus_opponent_button]:
 		overlay.add_child(button)
 	apply_main_menu_layout()
 
@@ -564,12 +567,13 @@ func apply_versus_config_layout() -> void:
 	menu_command_label.visible = false
 	place_menu_control(menu_title, Vector2(610, 160), Vector2(700, 64))
 	place_menu_control(menu_detail, Vector2(610, 235), Vector2(700, 70))
-	place_menu_control(versus_lives_button, Vector2(630, 330), Vector2(660, 66))
-	place_menu_control(versus_rounds_button, Vector2(630, 415), Vector2(660, 66))
-	place_menu_control(versus_time_button, Vector2(630, 500), Vector2(660, 66))
-	place_menu_control(versus_items_button, Vector2(630, 585), Vector2(660, 66))
-	place_menu_control(versus_config_reset_button, Vector2(630, 700), Vector2(310, 58))
-	place_menu_control(versus_config_done_button, Vector2(980, 700), Vector2(310, 58))
+	place_menu_control(versus_opponent_button, Vector2(630, 315), Vector2(660, 60))
+	place_menu_control(versus_lives_button, Vector2(630, 390), Vector2(660, 60))
+	place_menu_control(versus_rounds_button, Vector2(630, 465), Vector2(660, 60))
+	place_menu_control(versus_time_button, Vector2(630, 540), Vector2(660, 60))
+	place_menu_control(versus_items_button, Vector2(630, 615), Vector2(660, 60))
+	place_menu_control(versus_config_reset_button, Vector2(630, 715), Vector2(310, 58))
+	place_menu_control(versus_config_done_button, Vector2(980, 715), Vector2(310, 58))
 	set_versus_config_buttons(true)
 	primary_button.visible = false
 	fullscreen_button.visible = false
@@ -581,10 +585,10 @@ func apply_versus_config_layout() -> void:
 	menu_detail.custom_minimum_size = Vector2.ZERO
 
 func set_versus_config_buttons(is_visible: bool) -> void:
-	for button in [versus_lives_button, versus_rounds_button, versus_time_button, versus_items_button, versus_config_done_button, versus_config_reset_button]:
+	for button in [versus_opponent_button, versus_lives_button, versus_rounds_button, versus_time_button, versus_items_button, versus_config_done_button, versus_config_reset_button]:
 		button.visible = is_visible
 
-func show_main_menu(level_name: String, p1_kind: String, p2_kind: String, versus_rule: String = "经典对战", versus_map: String = "花田竞技场", versus_lives: int = 1, versus_rounds: int = 2, versus_time_label: String = "规则默认") -> void:
+func show_main_menu(level_name: String, p1_kind: String, p2_kind: String, versus_rule: String = "经典对战", versus_map: String = "花田竞技场", versus_lives: int = 1, versus_rounds: int = 2, versus_time_label: String = "规则默认", versus_vs_bot: bool = false) -> void:
 	guide_open = false
 	overlay.visible = true
 	help_panel.visible = false
@@ -601,6 +605,9 @@ func show_main_menu(level_name: String, p1_kind: String, p2_kind: String, versus
 	menu_detail.custom_minimum_size = Vector2.ZERO
 	menu_title.text = "动物爆爆派对"
 	menu_detail.text = "合作冒险  ·  本地对战  ·  Boss 挑战     最高分  %d" % GameSession.best_score
+	var record := GameSession.versus_record_text()
+	if not record.is_empty():
+		menu_detail.text += "\n" + record
 	primary_button.text = "开始远征"
 	level_button.text = "关卡  ·  %s     点击切换" % level_name
 	p1_button.text = "P1  ·  %s\n点击切换角色" % p1_kind
@@ -622,6 +629,8 @@ func show_main_menu(level_name: String, p1_kind: String, p2_kind: String, versus
 		versus_config_button.text = "对战设置  ·  先胜 %d  ·  %s" % [versus_rounds, versus_time_label]
 	else:
 		versus_config_button.text = "对战设置  ·  生命 %d  ·  先胜 %d" % [versus_lives, versus_rounds]
+	if versus_vs_bot:
+		versus_config_button.text = "对手：电脑  ·  " + versus_config_button.text.trim_prefix("对战设置  ·  ")
 	match versus_map:
 		"蘑菇迷林":
 			versus_map_hint_label.text = "地图特色：玩家与滚动炸弹双向传送"
@@ -632,7 +641,7 @@ func show_main_menu(level_name: String, p1_kind: String, p2_kind: String, versus
 	guide_button.text = "游戏指南"
 	fullscreen_button.text = "显示设置  ·  切换全屏"
 
-func show_versus_config(is_party_mode: bool, lives_per_player: int, rounds_to_win: int, round_time_label: String, item_amount_label: String) -> void:
+func show_versus_config(is_party_mode: bool, lives_per_player: int, rounds_to_win: int, round_time_label: String, item_amount_label: String, versus_vs_bot: bool = false) -> void:
 	guide_open = false
 	overlay.visible = true
 	help_panel.visible = false
@@ -645,6 +654,7 @@ func show_versus_config(is_party_mode: bool, lives_per_player: int, rounds_to_wi
 	versus_rounds_button.text = "获胜局数  ·  先赢 %d 局" % rounds_to_win
 	versus_time_button.text = "回合时间  ·  %s" % round_time_label
 	versus_items_button.text = "道具数量  ·  %s" % item_amount_label
+	versus_opponent_button.text = "P2 对手  ·  %s" % ("电脑（一个人也能玩）" if versus_vs_bot else "玩家")
 	versus_config_reset_button.text = "恢复默认"
 	versus_config_done_button.text = "保存并返回"
 
@@ -746,7 +756,7 @@ func show_guide() -> void:
 	menu_detail.add_theme_constant_override("shadow_offset_y", 0)
 	menu_detail.add_theme_constant_override("line_spacing", 4)
 	menu_detail.custom_minimum_size = Vector2(0, 515)
-	menu_detail.text = "【合作远征】\n清除敌人 → 炸开木箱 → 找到出口；队友倒地时站在相邻格长按救援。\n\n【Boss 战】\n把团团引到发光弹弹菇旁；粉红核心露出后用十字火焰攻击。\n\n【双人对战】\n三局两胜；经典模式 90 秒平局。派对／技能炸弹 1.8 秒爆炸，可见火焰会持续封路。\n派对命中后会把对手困进泡泡，直接碰到泡泡即可完成补刀。\n默认 75 秒后预警 3 秒，再每 4.5 秒收一圈；下一条生命会重置场地与计时。\n花田：中央花坛每 7 秒刷新补给。\n蘑菇：玩家与踢出的滚动炸弹会双向传送。\n月城：踩月光踏板可加速，并强化下一枚炸弹（火力 +2、短引信）。\n派对额外道具：护盾 · 踢炸弹 · 遥控 · 诅咒；技能模式可用一二冲刺／布布护盾。\n\n【键位】\nP1：WASD 移动｜F / Space 放炸弹｜E 救援／技能\nP2：方向键移动｜Ctrl 或 / 放炸弹｜Shift 救援／技能\n遥控：P1 G｜P2 ,　　Esc 暂停｜F11 全屏"
+	menu_detail.text = "【合作远征】\n清除敌人 → 炸开木箱 → 找到出口；队友倒地时站在相邻格长按救援。\n\n【Boss 战】\n把团团引到发光弹弹菇旁；粉红核心露出后用十字火焰攻击。\n\n【双人对战】\n三局两胜；经典模式 90 秒平局。派对／技能炸弹 1.8 秒爆炸，可见火焰会持续封路。\n派对命中后会把对手困进泡泡，直接碰到泡泡即可完成补刀。\n默认 75 秒后预警 3 秒，再每 4.5 秒收一圈；下一条生命会重置场地与计时。\n花田：中央花坛每 7 秒刷新补给。\n蘑菇：玩家与踢出的滚动炸弹会双向传送。\n月城：踩月光踏板可加速，并强化下一枚炸弹（火力 +2、短引信）。\n派对额外道具：护盾 · 踢炸弹 · 遥控 · 诅咒；技能模式可用一二冲刺／布布护盾。\n\n【键位】\nP1：WASD 移动｜F / Space 放炸弹｜E 救援／技能\nP2：方向键移动｜%s 放炸弹｜Shift 救援／技能\n遥控：P1 G｜P2 ,　　Esc 暂停｜F11 全屏" % InputAdapter.p2_bomb_key_label()
 	primary_button.text = "返回主菜单"
 
 func is_guide_open() -> bool:
@@ -860,6 +870,7 @@ func _on_versus_time_pressed() -> void: versus_time_next_requested.emit()
 func _on_versus_items_pressed() -> void: versus_items_next_requested.emit()
 func _on_versus_config_done_pressed() -> void: versus_config_done_requested.emit()
 func _on_versus_config_reset_pressed() -> void: versus_config_reset_requested.emit()
+func _on_versus_opponent_pressed() -> void: versus_opponent_next_requested.emit()
 func _on_guide_pressed() -> void: guide_requested.emit()
 func _on_return_menu_pressed() -> void: menu_requested.emit()
 func _on_fullscreen_pressed() -> void: fullscreen_requested.emit()

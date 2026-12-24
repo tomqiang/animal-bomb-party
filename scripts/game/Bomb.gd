@@ -63,7 +63,7 @@ func begin_next_roll_step() -> bool:
 		is_rolling = false
 		return false
 	var next_cell: Vector2i = cell + rolling_direction
-	if not arena.is_walkable(next_cell):
+	if not arena.is_walkable(next_cell) or arena.actor_blocks_cell.call(next_cell):
 		is_rolling = false
 		return false
 	rolling_target = arena.cell_to_world(next_cell)

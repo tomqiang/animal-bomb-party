@@ -10,6 +10,7 @@ const CRATE := "C"
 const VINE := "V"
 const CRATE_BURST_DURATION := 0.46
 
+const REMOTE_BOMB_DANGER_FUSE := 0.6
 var size := Vector2i.ZERO
 var walls: Dictionary = {}
 var crates: Dictionary = {}
@@ -98,6 +99,9 @@ func load_layout(rows: PackedStringArray) -> void:
 					crates[cell] = true
 					vine_cells[cell] = true
 	queue_redraw()
+
+## Set by the game so a kicked bomb can stop in front of a player or enemy.
+var actor_blocks_cell: Callable = func(_cell: Vector2i) -> bool: return false
 
 func cell_to_world(cell: Vector2i) -> Vector2:
 	return ORIGIN + Vector2(cell) * TILE_SIZE + Vector2.ONE * TILE_SIZE * 0.5
@@ -191,19 +195,22 @@ func blast_cells(origin: Vector2i, blast_range: int) -> Array[Vector2i]:
 			if not is_inside(cell) or walls.has(cell) or pressure_cells.has(cell):
 				break
 			result.append(cell)
-			if crates.has(cell):
+			# Fire stops at a crate, and at another bomb, which it sets off.
+			if crates.has(cell) or bombs.has(cell):
 				break
 	return result
 
-func danger_cells() -> Dictionary:
+func danger_cells(include_remote := false) -> Dictionary:
 	var danger: Dictionary = {}
 	for bomb_node in bombs.values():
 		var bomb := bomb_node as PartyBomb
-		if bomb == null or bomb.is_remote:
+		if bomb == null or (bomb.is_remote and not include_remote):
 			continue
+		# A remote bomb can go off at any moment, so it counts as about to blow.
+		var fuse_left: float = REMOTE_BOMB_DANGER_FUSE if bomb.is_remote else bomb.fuse
 		for cell: Vector2i in blast_cells(bomb.cell, bomb.blast_range):
 			var previous_fuse: float = float(danger.get(cell, 999.0))
-			danger[cell] = min(previous_fuse, bomb.fuse)
+			danger[cell] = min(previous_fuse, fuse_left)
 	return danger
 
 func destroy_crate(cell: Vector2i) -> bool:

@@ -13,6 +13,8 @@ const ACTION_CHARACTER_SCALE := 0.078
 const BUBU_DIRECTIONAL_SCALE := 0.15
 const YIER_DIRECTIONAL_SCALE := 0.17
 const HIT_ANIMATION_DURATION := 0.28
+const ACTION_SOURCE_WIDTH := 1254.0
+const DIRECTIONAL_SOURCE_WIDTH := 627.0
 const SKILL_ANIMATION_DURATION := 0.42
 const VICTORY_DIRECTIONS: Array[Vector2i] = [Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP, Vector2i.RIGHT]
 
@@ -62,6 +64,8 @@ var hit_animation_time_left := 0.0
 var skill_animation_time_left := 0.0
 var is_walking := false
 var last_render_direction := Vector2i.DOWN
+## Set when the computer plays this character in versus. Null for people.
+var bot: VersusBot
 
 func _ready() -> void:
 	character_sprite = Sprite2D.new()
@@ -102,10 +106,12 @@ func _process(delta: float) -> void:
 		is_walking = false
 		update_character_animation()
 		return
-	var move_direction: Vector2i = InputAdapter.movement_for(player_id)
+	if bot != null:
+		bot.think(delta)
+	var move_direction: Vector2i = bot.move_direction if bot != null else InputAdapter.movement_for(player_id)
 	if controls_reversed_time_left > 0.0:
 		move_direction = -move_direction
-	var skill_pressed: bool = InputAdapter.rescue_pressed(player_id)
+	var skill_pressed: bool = bot.skill_pressed if bot != null else InputAdapter.rescue_pressed(player_id)
 	if versus_skill_enabled and skill_pressed and not skill_was_pressed and skill_cooldown_left <= 0.0:
 		activate_versus_skill()
 	skill_was_pressed = skill_pressed
@@ -118,11 +124,11 @@ func _process(delta: float) -> void:
 	is_walking = position.distance_to(previous_position) > 0.01
 	if face != previous_face:
 		refresh_character_visual()
-	var bomb_pressed: bool = InputAdapter.bomb_pressed(player_id)
+	var bomb_pressed: bool = bot.bomb_pressed if bot != null else InputAdapter.bomb_pressed(player_id)
 	if bomb_pressed and not bomb_was_pressed:
 		request_bomb()
 	bomb_was_pressed = bomb_pressed
-	var special_pressed := InputAdapter.special_pressed(player_id)
+	var special_pressed: bool = bot.remote_pressed if bot != null else InputAdapter.special_pressed(player_id)
 	if remote_enabled and special_pressed and not special_was_pressed:
 		remote_requested.emit(self)
 	special_was_pressed = special_pressed
@@ -283,9 +289,15 @@ func uses_action_texture() -> bool:
 	return visual_state == "downed" or (visual_state == "place_bomb" and visual_direction() == Vector2i.DOWN)
 
 func character_scale_for_current_texture() -> float:
+	# The scales were tuned for the original art sizes (1254 px action art,
+	# 627 px directional art). Keep the same on-screen size whatever size the
+	# texture is imported at, so the art can be shrunk to save download size.
+	var texture := character_sprite.texture if character_sprite != null else null
+	var texture_width := float(texture.get_width()) if texture != null else 0.0
 	if uses_action_texture():
-		return ACTION_CHARACTER_SCALE
-	return BUBU_DIRECTIONAL_SCALE if animal_kind == "bubu" else YIER_DIRECTIONAL_SCALE
+		return ACTION_CHARACTER_SCALE * (ACTION_SOURCE_WIDTH / texture_width if texture_width > 0.0 else 1.0)
+	var directional_scale := BUBU_DIRECTIONAL_SCALE if animal_kind == "bubu" else YIER_DIRECTIONAL_SCALE
+	return directional_scale * (DIRECTIONAL_SOURCE_WIDTH / texture_width if texture_width > 0.0 else 1.0)
 
 func texture_for_current_state() -> Texture2D:
 	if animal_kind == "bubu":

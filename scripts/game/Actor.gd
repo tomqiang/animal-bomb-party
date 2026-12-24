@@ -47,6 +47,10 @@ func apply_versus_balance() -> void:
 func try_move(direction: Vector2i, delta: float) -> void:
 	if not alive:
 		return
+	if target_cell != cell and arena.is_pressure(target_cell):
+		# A sudden-death wall closed on the cell this actor was walking into.
+		# Turn back instead of finishing the step inside the wall.
+		target_cell = cell
 	if position.distance_to(arena.cell_to_world(target_cell)) < 1.0:
 		position = arena.cell_to_world(target_cell)
 		cell = target_cell

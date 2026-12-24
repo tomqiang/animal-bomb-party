@@ -10,6 +10,7 @@ const PickupScript = preload("res://scripts/game/Pickup.gd")
 const HudScript = preload("res://scripts/ui/GameHud.gd")
 const BossArenaControllerScript = preload("res://scripts/game/boss/BossArenaController.gd")
 const VersusMatchControllerScript = preload("res://scripts/game/versus/VersusMatchController.gd")
+const VersusBotScript = preload("res://scripts/game/versus/VersusBot.gd")
 
 enum Phase { MENU, PLAYING, PAUSED, ROUND_OVER }
 enum GameMode { CAMPAIGN, BOSS, VERSUS }
@@ -54,6 +55,7 @@ var versus_lives_per_player: int = 1
 var versus_rounds_to_win: int = 2
 var versus_time_option_index: int = 0
 var versus_item_amount_index: int = 1
+var versus_vs_bot: bool = false
 var flower_supply_time_left: float = 0.0
 var flower_supply_cycle_duration: float = 0.0
 var hit_stop_time_left: float = 0.0
@@ -62,6 +64,7 @@ var animal_kinds: Array[String] = ["yier", "bubu"]
 var animal_colors: Array[Color] = [Color("f8f4e7"), Color("b97a52")]
 
 func _ready() -> void:
+	arena.actor_blocks_cell = actor_blocks_cell
 	hud_instance = HudScript.new()
 	hud_layer.add_child(hud_instance)
 	hud_instance.primary_requested.connect(_on_primary_requested)
@@ -81,7 +84,9 @@ func _ready() -> void:
 	hud_instance.versus_items_next_requested.connect(_on_versus_items_next_requested)
 	hud_instance.versus_config_done_requested.connect(_on_versus_config_done_requested)
 	hud_instance.versus_config_reset_requested.connect(_on_versus_config_reset_requested)
+	hud_instance.versus_opponent_next_requested.connect(_on_versus_opponent_next_requested)
 	hud_instance.fullscreen_requested.connect(toggle_fullscreen)
+	GameSession.account_stats_changed.connect(_on_account_stats_changed)
 	show_main_menu()
 
 func _process(delta: float) -> void:
@@ -200,7 +205,7 @@ func show_main_menu() -> void:
 	set_gameplay_processing(false)
 	hud_instance.hide_boss_status()
 	hud_instance.hide_versus_status()
-	hud_instance.show_main_menu(LevelCatalog.level_name(current_level), animal_names[p1_style], animal_names[p2_style], VersusCatalog.ruleset_name(versus_ruleset), VersusCatalog.map_name(versus_map_index), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label())
+	hud_instance.show_main_menu(LevelCatalog.level_name(current_level), animal_names[p1_style], animal_names[p2_style], VersusCatalog.ruleset_name(versus_ruleset), VersusCatalog.map_name(versus_map_index), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), versus_vs_bot)
 
 func _on_primary_requested() -> void:
 	if hud_instance.is_guide_open():
@@ -281,10 +286,15 @@ func _on_versus_config_reset_requested() -> void:
 	versus_rounds_to_win = 2
 	versus_time_option_index = 0
 	versus_item_amount_index = 1
+	versus_vs_bot = false
+	refresh_versus_config_menu()
+
+func _on_versus_opponent_next_requested() -> void:
+	versus_vs_bot = not versus_vs_bot
 	refresh_versus_config_menu()
 
 func refresh_versus_config_menu() -> void:
-	hud_instance.show_versus_config(VersusCatalog.is_party_ruleset(versus_ruleset), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), VERSUS_ITEM_LABELS[versus_item_amount_index])
+	hud_instance.show_versus_config(VersusCatalog.is_party_ruleset(versus_ruleset), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), VERSUS_ITEM_LABELS[versus_item_amount_index], versus_vs_bot)
 
 func versus_round_time_seconds() -> float:
 	var configured_seconds: int = VERSUS_TIME_OPTIONS[versus_time_option_index]
@@ -389,6 +399,11 @@ func start_versus_round() -> void:
 	spawn_player(2, player_spawns[1], p2_style)
 	for player in players:
 		player.versus_skill_enabled = VersusCatalog.uses_skills(versus_ruleset)
+	if versus_vs_bot and players.size() > 1:
+		var bot: VersusBot = VersusBotScript.new()
+		bot.setup(self, players[1])
+		players[1].bot = bot
+		players[1].display_name = "%s（电脑）" % animal_names[p2_style]
 	versus_controller.begin_round(players)
 	set_gameplay_processing(true)
 	phase = Phase.PLAYING
@@ -518,6 +533,16 @@ func explode_bomb(bomb: PartyBomb) -> void:
 	hud_instance.trigger_explosion_flash()
 	audio.play_explosion(empowered_explosion)
 
+## A kicked bomb stops in front of anyone standing in, or stepping into, the cell.
+func actor_blocks_cell(cell: Vector2i) -> bool:
+	for player in players:
+		if is_instance_valid(player) and player.alive and (player.cell == cell or player.target_cell == cell):
+			return true
+	for enemy in enemies:
+		if is_instance_valid(enemy) and enemy.alive and (enemy.cell == cell or enemy.target_cell == cell):
+			return true
+	return false
+
 func blast_direction(origin: Vector2i, cell: Vector2i) -> Vector2i:
 	if cell.x > origin.x:
 		return Vector2i.RIGHT
@@ -537,7 +562,7 @@ func kick_bomb(_actor: GridActor, bomb: PartyBomb, direction: Vector2i) -> void:
 func _on_bomb_rolled(bomb: PartyBomb, previous_cell: Vector2i, new_cell: Vector2i) -> void:
 	if not is_instance_valid(bomb):
 		return
-	var target_is_blocked := not arena.is_walkable(new_cell)
+	var target_is_blocked := not arena.is_walkable(new_cell) or actor_blocks_cell(new_cell)
 	arena.remove_bomb(previous_cell)
 	if target_is_blocked:
 		# The target can become occupied while the bomb is travelling. Do not
@@ -705,7 +730,8 @@ func _on_versus_round_resolved(winner_id: int, is_draw: bool, p1_wins: int, p2_w
 	hud_instance.trigger_finish_flash()
 	clear_round_transients()
 	if is_draw:
-		hud_instance.show_versus_round_result("本局平局！", "双方同时被火焰命中 · 比分 %d : %d" % [p1_wins, p2_wins])
+		var draw_reason := "时间到，双方都还站着" if versus_controller != null and versus_controller.last_draw_by_timeout else "双方同时被火焰命中"
+		hud_instance.show_versus_round_result("本局平局！", "%s · 比分 %d : %d" % [draw_reason, p1_wins, p2_wins])
 		show_toast("本局平局！")
 		return
 	var winner_name: String = animal_names[p1_style] if winner_id == 1 else animal_names[p2_style]
@@ -716,7 +742,13 @@ func _on_versus_round_resolved(winner_id: int, is_draw: bool, p1_wins: int, p2_w
 func _on_versus_next_round_requested() -> void:
 	start_versus_round()
 
+func _on_account_stats_changed() -> void:
+	if phase == Phase.MENU and not hud_instance.is_guide_open():
+		show_main_menu()
+
 func _on_versus_match_finished(winner_id: int, p1_wins: int, p2_wins: int) -> void:
+	var winner_kind: String = animal_kinds[p1_style if winner_id == 1 else p2_style]
+	GameSession.register_versus_match(winner_kind, versus_vs_bot, versus_vs_bot and winner_id == 2)
 	phase = Phase.ROUND_OVER
 	set_gameplay_processing(false)
 	clear_round_transients()
@@ -927,4 +959,4 @@ func _confirm_window_mode(requested_mode: Window.Mode) -> void:
 	if game_window.mode == requested_mode:
 		show_toast("已退出全屏" if requested_mode == Window.MODE_WINDOWED else "已切换为全屏")
 	else:
-		show_toast("全屏切换被系统拒绝，请使用外部游戏窗口运行")
+		show_toast("浏览器拒绝了全屏，请点一下游戏画面再试" if OS.has_feature("web") else "全屏切换被系统拒绝，请使用外部游戏窗口运行")

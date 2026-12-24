@@ -36,8 +36,18 @@ static func movement_for(player_id: int) -> Vector2i:
 static func bomb_pressed(player_id: int) -> bool:
 	var device := joypad_device_for(player_id)
 	var gamepad_pressed := device >= 0 and Input.is_joy_button_pressed(device, JOY_BUTTON_A)
-	var keyboard_pressed: bool = (Input.is_physical_key_pressed(KEY_F) or Input.is_physical_key_pressed(KEY_SPACE)) if player_id == 1 else (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_SLASH))
+	var keyboard_pressed: bool = (Input.is_physical_key_pressed(KEY_F) or Input.is_physical_key_pressed(KEY_SPACE)) if player_id == 1 else p2_keyboard_bomb_pressed()
 	return keyboard_pressed or gamepad_pressed
+
+static func p2_keyboard_bomb_pressed() -> bool:
+	if Input.is_physical_key_pressed(KEY_SLASH) or Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER):
+		return true
+	# In a browser, Ctrl held by P2 while P1 presses W becomes Ctrl+W, which
+	# closes the tab and cannot be blocked by the page. Ctrl stays desktop-only.
+	return not OS.has_feature("web") and Input.is_physical_key_pressed(KEY_CTRL)
+
+static func p2_bomb_key_label() -> String:
+	return "Enter 或 /" if OS.has_feature("web") else "Ctrl 或 /（Enter 也行）"
 
 static func bomb_just_pressed(player_id: int) -> bool:
 	# Kept as a compatibility alias for future callers. Player turns this held
