@@ -24,6 +24,9 @@ var speed_bonus: float = 0.0
 var shield_charges := 0
 var can_kick := false
 var remote_enabled := false
+## Two devices: this actor is moved by the other device and only shown here.
+var puppet := false
+var net_position := Vector2.ZERO
 
 func setup(new_arena: Arena, spawn_cell: Vector2i) -> void:
 	arena = new_arena
@@ -69,6 +72,24 @@ func try_move(direction: Vector2i, delta: float) -> void:
 	position = position.move_toward(target, (speed + speed_bonus) * move_multiplier * delta)
 	if cell != can_leave_bomb_cell and not arena.bombs.has(cell):
 		can_leave_bomb_cell = INVALID_CELL
+
+func current_speed() -> float:
+	return speed + speed_bonus
+
+## What the other device says about this actor, moved on by its age.
+func take_report(new_position: Vector2, new_cell: Vector2i, new_target: Vector2i, new_face: Vector2i, age: float) -> void:
+	cell = new_cell
+	target_cell = new_target
+	face = new_face
+	net_position = new_position.move_toward(arena.cell_to_world(target_cell), current_speed() * age)
+
+func puppet_move(delta: float) -> void:
+	var move_multiplier := 0.55 if arena.is_mucus(target_cell) else 1.0
+	net_position = net_position.move_toward(arena.cell_to_world(target_cell), current_speed() * move_multiplier * delta)
+	if position.distance_to(net_position) > Arena.TILE_SIZE * 1.6:
+		position = net_position
+	else:
+		position = position.lerp(net_position, 1.0 - exp(-22.0 * delta))
 
 func request_bomb() -> void:
 	if alive and active_bombs < bomb_capacity and not arena.bombs.has(cell):

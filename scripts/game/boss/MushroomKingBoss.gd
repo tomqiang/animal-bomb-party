@@ -37,6 +37,8 @@ var roll_duration: float = 1.22
 var mucus_warning_left: float = 0.0
 var bounce_stun_left: float = 0.0
 var landing_effect: BossLandingEffect
+## Two devices: shown here, played on the host.
+var puppet := false
 
 func setup(new_arena: Arena, new_players: Array[AnimalPlayer]) -> void:
 	arena = new_arena
@@ -50,6 +52,9 @@ func setup(new_arena: Arena, new_players: Array[AnimalPlayer]) -> void:
 
 func _process(delta: float) -> void:
 	animation_time += delta
+	if puppet:
+		puppet_process(delta)
+		return
 	if bounce_stun_left > 0.0:
 		bounce_stun_left = maxf(0.0, bounce_stun_left - delta)
 		if bounce_stun_left <= 0.0:
@@ -73,6 +78,21 @@ func _process(delta: float) -> void:
 			hurt_time_left -= delta
 			if hurt_time_left <= 0.0:
 				close_core()
+	queue_redraw()
+
+## Keeps the warnings and the roll moving between two snapshots.
+func puppet_process(delta: float) -> void:
+	bounce_stun_left = maxf(0.0, bounce_stun_left - delta)
+	core_window_left = maxf(0.0, core_window_left - delta)
+	landing_recovery_left = maxf(0.0, landing_recovery_left - delta)
+	mucus_warning_left = maxf(0.0, mucus_warning_left - delta)
+	if attack_phase == AttackPhase.JUMP_WARNING or attack_phase == AttackPhase.ROLL_WARNING:
+		jump_warning_left = maxf(0.0, jump_warning_left - delta)
+		if attack_phase == AttackPhase.JUMP_WARNING and jump_warning_left > 0.5 and locked_player != null and locked_player.is_active():
+			jump_target = locked_player.cell
+	elif attack_phase == AttackPhase.ROLLING:
+		roll_elapsed = minf(roll_duration, roll_elapsed + delta)
+		position = arena.cell_to_world(roll_start).lerp(arena.cell_to_world(roll_end), roll_elapsed / roll_duration)
 	queue_redraw()
 
 func process_attack(delta: float) -> void:

@@ -1,3 +1,4 @@
+class_name GameController
 extends Node2D
 ## Composition root: round flow, scene composition, scoring, and screen effects.
 ## Arena/actors/items remain independent and can be reused by future modes.
@@ -32,6 +33,8 @@ const VERSUS_ITEM_MULTIPLIERS: Array[float] = [0.65, 1.0, 1.35]
 @onready var hud_layer: CanvasLayer = $HUD
 
 var hud_instance: GameHud
+## Two devices, one game. Does nothing while only one device plays.
+var sync: BombSync
 var players: Array[AnimalPlayer] = []
 var enemies: Array[ForestEnemy] = []
 var phase := Phase.MENU
@@ -67,27 +70,57 @@ func _ready() -> void:
 	arena.actor_blocks_cell = actor_blocks_cell
 	hud_instance = HudScript.new()
 	hud_layer.add_child(hud_instance)
-	hud_instance.primary_requested.connect(_on_primary_requested)
-	hud_instance.level_next_requested.connect(_on_level_next_requested)
-	hud_instance.p1_style_next_requested.connect(_on_p1_style_next_requested)
-	hud_instance.p2_style_next_requested.connect(_on_p2_style_next_requested)
-	hud_instance.boss_requested.connect(_on_boss_requested)
-	hud_instance.versus_requested.connect(_on_versus_requested)
+	hud_instance.primary_requested.connect(press.bind(&"_on_primary_requested"))
+	hud_instance.level_next_requested.connect(press.bind(&"_on_level_next_requested"))
+	hud_instance.p1_style_next_requested.connect(press.bind(&"_on_p1_style_next_requested"))
+	hud_instance.p2_style_next_requested.connect(press.bind(&"_on_p2_style_next_requested"))
+	hud_instance.boss_requested.connect(press.bind(&"_on_boss_requested"))
+	hud_instance.versus_requested.connect(press.bind(&"_on_versus_requested"))
 	hud_instance.guide_requested.connect(_on_guide_requested)
-	hud_instance.menu_requested.connect(_on_menu_requested)
-	hud_instance.versus_rule_requested.connect(_on_versus_rule_requested)
-	hud_instance.versus_map_requested.connect(_on_versus_map_requested)
-	hud_instance.versus_config_requested.connect(_on_versus_config_requested)
-	hud_instance.versus_lives_next_requested.connect(_on_versus_lives_next_requested)
-	hud_instance.versus_rounds_next_requested.connect(_on_versus_rounds_next_requested)
-	hud_instance.versus_time_next_requested.connect(_on_versus_time_next_requested)
-	hud_instance.versus_items_next_requested.connect(_on_versus_items_next_requested)
-	hud_instance.versus_config_done_requested.connect(_on_versus_config_done_requested)
-	hud_instance.versus_config_reset_requested.connect(_on_versus_config_reset_requested)
-	hud_instance.versus_opponent_next_requested.connect(_on_versus_opponent_next_requested)
+	hud_instance.menu_requested.connect(press.bind(&"_on_menu_requested"))
+	hud_instance.versus_rule_requested.connect(press.bind(&"_on_versus_rule_requested"))
+	hud_instance.versus_map_requested.connect(press.bind(&"_on_versus_map_requested"))
+	hud_instance.versus_config_requested.connect(press.bind(&"_on_versus_config_requested"))
+	hud_instance.versus_lives_next_requested.connect(press.bind(&"_on_versus_lives_next_requested"))
+	hud_instance.versus_rounds_next_requested.connect(press.bind(&"_on_versus_rounds_next_requested"))
+	hud_instance.versus_time_next_requested.connect(press.bind(&"_on_versus_time_next_requested"))
+	hud_instance.versus_items_next_requested.connect(press.bind(&"_on_versus_items_next_requested"))
+	hud_instance.versus_config_done_requested.connect(press.bind(&"_on_versus_config_done_requested"))
+	hud_instance.versus_config_reset_requested.connect(press.bind(&"_on_versus_config_reset_requested"))
+	hud_instance.versus_opponent_next_requested.connect(press.bind(&"_on_versus_opponent_next_requested"))
 	hud_instance.fullscreen_requested.connect(toggle_fullscreen)
+	hud_instance.duo_requested.connect(func() -> void: sync.link.open_lobby())
 	GameSession.account_stats_changed.connect(_on_account_stats_changed)
+	if sync == null:
+		sync = BombSync.new()
+	sync.name = "BombSync"
+	sync.controller = self
+	add_child(sync)
+	hud_instance.duo_available = sync.link.is_available()
 	show_main_menu()
+
+## Everything both people should see or hear goes through these three, so the
+## other device gets it too.
+func ui(method: StringName, args: Array = []) -> void:
+	sync.mirror("hud", method, args)
+	hud_instance.callv(method, args)
+
+func sound(method: StringName, args: Array = []) -> void:
+	sync.mirror("audio", method, args)
+	audio.callv(method, args)
+
+func status(method: StringName, args: Array) -> void:
+	sync.mirror_status(method, args)
+	hud_instance.callv(method, args)
+
+## A menu button. On the partner's device the host does it.
+func press(handler: StringName) -> void:
+	if handler == &"_on_primary_requested" and hud_instance.is_guide_open() and sync.is_online():
+		sync.redraw_screen()
+		return
+	if sync.ask("press", [handler, phase]) or sync.must_wait():
+		return
+	call(handler)
 
 func _process(delta: float) -> void:
 	update_screen_shake(delta)
@@ -100,6 +133,14 @@ func _process(delta: float) -> void:
 		toast_time -= delta
 		if toast_time <= 0.0:
 			hud_instance.show_toast("")
+	if sync.is_replica():
+		sync.replica_process(delta)
+		if phase == Phase.PLAYING:
+			process_versus_bounce_mushrooms()
+		return
+	if phase != Phase.PLAYING:
+		return
+	sync.judge_hits(delta)
 	if phase != Phase.PLAYING:
 		return
 	if versus_controller != null:
@@ -112,7 +153,7 @@ func _process(delta: float) -> void:
 		check_pickups()
 		process_versus_bounce_mushrooms()
 		process_versus_moonlight_pads()
-		hud_instance.update_versus_status(animal_names[p1_style], animal_names[p2_style], versus_controller.p1_wins, versus_controller.p2_wins, versus_controller.round_number, ceili(versus_controller.time_left), VersusCatalog.map_name(versus_map_index), versus_status_text(), players[0].versus_stats_text() if players.size() > 0 else "", players[1].versus_stats_text() if players.size() > 1 else "", versus_controller.p1_lives, versus_controller.p2_lives, VersusCatalog.is_party_ruleset(versus_ruleset), versus_rounds_to_win)
+		status(&"update_versus_status", [animal_names[p1_style], animal_names[p2_style], versus_controller.p1_wins, versus_controller.p2_wins, versus_controller.round_number, ceili(versus_controller.time_left), VersusCatalog.map_name(versus_map_index), versus_status_text(), players[0].versus_stats_text() if players.size() > 0 else "", players[1].versus_stats_text() if players.size() > 1 else "", versus_controller.p1_lives, versus_controller.p2_lives, VersusCatalog.is_party_ruleset(versus_ruleset), versus_rounds_to_win])
 		return
 	round_time_left = maxf(0.0, round_time_left - delta)
 	if round_time_left <= 0.0:
@@ -131,15 +172,15 @@ func _process(delta: float) -> void:
 			return
 		var boss_p1_status := player_status(players[0]) if players.size() > 0 else "未加入"
 		var boss_p2_status := player_status(players[1]) if players.size() > 1 else "未加入"
-		hud_instance.update_status(animal_names[p1_style], boss_p1_status, animal_names[p2_style], boss_p2_status, 1, score, BossCatalog.MUSHROOM_KING_NAME, boss_controller.objective_text(), rescue_tokens, ceili(round_time_left))
-		hud_instance.update_boss_status(BossCatalog.MUSHROOM_KING_NAME, boss_controller.boss.health, boss_controller.boss_hud_phase_text(), boss_controller.locked_player_name(), boss_controller.mushroom_ready(), boss_controller.boss.core_window_left, boss_controller.forest_spirit_rescues)
+		status(&"update_status", [animal_names[p1_style], boss_p1_status, animal_names[p2_style], boss_p2_status, 1, score, BossCatalog.MUSHROOM_KING_NAME, boss_controller.objective_text(), rescue_tokens, ceili(round_time_left)])
+		status(&"update_boss_status", [BossCatalog.MUSHROOM_KING_NAME, boss_controller.boss.health, boss_controller.boss_hud_phase_text(), boss_controller.locked_player_name(), boss_controller.mushroom_ready(), boss_controller.boss.core_window_left, boss_controller.forest_spirit_rescues])
 		return
 	var living_enemies: int = enemies.filter(func(enemy: ForestEnemy) -> bool: return enemy.alive).size()
 	var p1_active: bool = players.size() > 0 and players[0].is_active()
 	var p2_active: bool = players.size() > 1 and players[1].is_active()
 	var p1_status := player_status(players[0]) if players.size() > 0 else "未加入"
 	var p2_status := player_status(players[1]) if players.size() > 1 else "未加入"
-	hud_instance.update_status(animal_names[p1_style], p1_status, animal_names[p2_style], p2_status, living_enemies, score, LevelCatalog.level_name(current_level), objective_text(living_enemies), rescue_tokens, ceili(round_time_left))
+	status(&"update_status", [animal_names[p1_style], p1_status, animal_names[p2_style], p2_status, living_enemies, score, LevelCatalog.level_name(current_level), objective_text(living_enemies), rescue_tokens, ceili(round_time_left)])
 	if not p1_active and not p2_active:
 		finish_round(false)
 	elif living_enemies == 0:
@@ -160,13 +201,13 @@ func process_rescues(delta: float) -> void:
 				if rescuer == target or not rescuer.is_active():
 					continue
 				var cell_distance: int = absi(rescuer.cell.x - target.cell.x) + absi(rescuer.cell.y - target.cell.y)
-				if cell_distance <= 1 and InputAdapter.rescue_pressed(rescuer.player_id):
+				if cell_distance <= 1 and sync.rescue_held(rescuer):
 					is_being_rescued = true
 					target.set_rescue_progress(target.rescue_progress + delta / RESCUE_DURATION)
 					if target.rescue_progress >= 1.0:
 						rescue_tokens -= 1
 						target.revive()
-						audio.play_pickup()
+						sound(&"play_pickup")
 						show_toast("救援成功！剩余救援叶 %d" % rescue_tokens)
 					break
 		if target.downed and not is_being_rescued:
@@ -190,22 +231,28 @@ func _input(event: InputEvent) -> void:
 	if key_event.keycode == KEY_F11:
 		toggle_fullscreen()
 	elif key_event.keycode == KEY_ESCAPE:
-		if phase == Phase.PLAYING:
-			phase = Phase.PAUSED
-			set_gameplay_processing(false)
-			hud_instance.show_pause()
-		elif phase == Phase.PAUSED:
-			phase = Phase.PLAYING
-			set_gameplay_processing(hit_stop_time_left <= 0.0)
-			hud_instance.hide_overlay()
+		press(&"toggle_pause")
+
+func toggle_pause() -> void:
+	if phase == Phase.PLAYING:
+		pause_game()
+	elif phase == Phase.PAUSED:
+		phase = Phase.PLAYING
+		set_gameplay_processing(hit_stop_time_left <= 0.0)
+		ui(&"hide_overlay")
+
+func pause_game() -> void:
+	phase = Phase.PAUSED
+	set_gameplay_processing(false)
+	ui(&"show_pause")
 
 func show_main_menu() -> void:
 	phase = Phase.MENU
 	game_mode = GameMode.CAMPAIGN
 	set_gameplay_processing(false)
-	hud_instance.hide_boss_status()
-	hud_instance.hide_versus_status()
-	hud_instance.show_main_menu(LevelCatalog.level_name(current_level), animal_names[p1_style], animal_names[p2_style], VersusCatalog.ruleset_name(versus_ruleset), VersusCatalog.map_name(versus_map_index), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), versus_vs_bot)
+	ui(&"hide_boss_status")
+	ui(&"hide_versus_status")
+	ui(&"show_main_menu", [LevelCatalog.level_name(current_level), animal_names[p1_style], animal_names[p2_style], VersusCatalog.ruleset_name(versus_ruleset), VersusCatalog.map_name(versus_map_index), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), versus_vs_bot and not sync.is_online()])
 
 func _on_primary_requested() -> void:
 	if hud_instance.is_guide_open():
@@ -217,7 +264,7 @@ func _on_primary_requested() -> void:
 		Phase.PAUSED:
 			phase = Phase.PLAYING
 			set_gameplay_processing(hit_stop_time_left <= 0.0)
-			hud_instance.hide_overlay()
+			ui(&"hide_overlay")
 		Phase.ROUND_OVER:
 			if game_mode == GameMode.VERSUS:
 				start_versus_match()
@@ -290,11 +337,14 @@ func _on_versus_config_reset_requested() -> void:
 	refresh_versus_config_menu()
 
 func _on_versus_opponent_next_requested() -> void:
+	if sync.is_online():
+		show_toast("双设备一起玩时，对手就是另一个人")
+		return
 	versus_vs_bot = not versus_vs_bot
 	refresh_versus_config_menu()
 
 func refresh_versus_config_menu() -> void:
-	hud_instance.show_versus_config(VersusCatalog.is_party_ruleset(versus_ruleset), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), VERSUS_ITEM_LABELS[versus_item_amount_index], versus_vs_bot)
+	ui(&"show_versus_config", [VersusCatalog.is_party_ruleset(versus_ruleset), versus_lives_per_player, versus_rounds_to_win, versus_round_time_label(), VERSUS_ITEM_LABELS[versus_item_amount_index], versus_vs_bot and not sync.is_online()])
 
 func versus_round_time_seconds() -> float:
 	var configured_seconds: int = VERSUS_TIME_OPTIONS[versus_time_option_index]
@@ -307,10 +357,11 @@ func versus_round_time_label() -> String:
 	return "%d 秒" % configured_seconds
 
 func start_round() -> void:
+	sync.round_starting()
 	clear_active_round()
 	game_mode = GameMode.CAMPAIGN
-	hud_instance.hide_boss_status()
-	hud_instance.hide_versus_status()
+	ui(&"hide_boss_status")
+	ui(&"hide_versus_status")
 	score = 0
 	exit_hint_shown = false
 	rescue_tokens = MAX_RESCUE_TOKENS
@@ -327,14 +378,16 @@ func start_round() -> void:
 		spawn_enemy(enemy_cells[index], enemy_kinds[index])
 	set_gameplay_processing(true)
 	phase = Phase.PLAYING
-	hud_instance.hide_overlay()
+	ui(&"hide_overlay")
 	show_toast("第 %d 关 · %s" % [current_level + 1, LevelCatalog.level_name(current_level)])
-	hud_instance.show_level_instruction("第 %d 关 · %s" % [current_level + 1, LevelCatalog.instruction_title(current_level)], LevelCatalog.instruction_body(current_level))
+	ui(&"show_level_instruction", ["第 %d 关 · %s" % [current_level + 1, LevelCatalog.instruction_title(current_level)], LevelCatalog.instruction_body(current_level)])
+	sync.round_started()
 
 func start_boss_round() -> void:
+	sync.round_starting()
 	clear_active_round()
 	game_mode = GameMode.BOSS
-	hud_instance.hide_versus_status()
+	ui(&"hide_versus_status")
 	score = 0
 	exit_hint_shown = false
 	rescue_tokens = MAX_RESCUE_TOKENS
@@ -353,11 +406,13 @@ func start_boss_round() -> void:
 	boss_controller.toast_requested.connect(show_toast)
 	boss_controller.pickup_requested.connect(spawn_pickup)
 	boss_controller.camera_shake_requested.connect(request_camera_shake)
+	boss_controller.player_moved.connect(sync.player_moved)
 	set_gameplay_processing(true)
 	phase = Phase.PLAYING
-	hud_instance.hide_overlay()
-	hud_instance.show_boss_status()
-	hud_instance.show_level_instruction("Boss 合作教学", "团团锁定一人后会连跳三次：被锁定的人最后跑到发光弹弹菇旁，让它砸晕自己；两人再用炸弹火焰攻击粉红核心。")
+	ui(&"hide_overlay")
+	ui(&"show_boss_status")
+	ui(&"show_level_instruction", ["Boss 合作教学", "团团锁定一人后会连跳三次：被锁定的人最后跑到发光弹弹菇旁，让它砸晕自己；两人再用炸弹火焰攻击粉红核心。"])
+	sync.round_started()
 
 func start_versus_match() -> void:
 	clear_active_round()
@@ -384,6 +439,7 @@ func start_versus_match() -> void:
 func start_versus_round() -> void:
 	if versus_controller == null:
 		return
+	sync.round_starting()
 	clear_active_round(true)
 	game_mode = GameMode.VERSUS
 	arena.set_theme(VersusCatalog.theme_id(versus_map_index))
@@ -399,7 +455,7 @@ func start_versus_round() -> void:
 	spawn_player(2, player_spawns[1], p2_style)
 	for player in players:
 		player.versus_skill_enabled = VersusCatalog.uses_skills(versus_ruleset)
-	if versus_vs_bot and players.size() > 1:
+	if versus_vs_bot and not sync.is_online() and players.size() > 1:
 		var bot: VersusBot = VersusBotScript.new()
 		bot.setup(self, players[1])
 		players[1].bot = bot
@@ -407,11 +463,12 @@ func start_versus_round() -> void:
 	versus_controller.begin_round(players)
 	set_gameplay_processing(true)
 	phase = Phase.PLAYING
-	hud_instance.hide_overlay()
-	hud_instance.show_versus_status()
-	hud_instance.hide_versus_round_result()
+	ui(&"hide_overlay")
+	ui(&"show_versus_status")
+	ui(&"hide_versus_round_result")
 	if versus_controller.round_number == 1:
-		hud_instance.show_level_instruction("%s · %s" % [VersusCatalog.ruleset_name(versus_ruleset), VersusCatalog.map_name(versus_map_index)], VersusCatalog.map_rule_hint(versus_map_index))
+		ui(&"show_level_instruction", ["%s · %s" % [VersusCatalog.ruleset_name(versus_ruleset), VersusCatalog.map_name(versus_map_index)], VersusCatalog.map_rule_hint(versus_map_index)])
+	sync.round_started()
 
 func clear_active_round(keep_versus_controller: bool = false) -> void:
 	if boss_controller != null:
@@ -435,6 +492,7 @@ func clear_round_transients() -> void:
 	# Bombs and flames have independent process callbacks.  Clear them as soon
 	# as a round ends so a result/menu screen cannot be affected by late blasts.
 	arena.bombs.clear()
+	sync.forget_transients()
 	for actor in players:
 		actor.active_bombs = 0
 	for enemy in enemies:
@@ -462,6 +520,7 @@ func spawn_player(id: int, cell: Vector2i, style: int) -> void:
 	player.bomb_requested.connect(place_bomb)
 	player.kick_requested.connect(kick_bomb)
 	player.remote_requested.connect(detonate_remote_bombs)
+	player.skill_activated.connect(sync.skill_used)
 	player.defeated.connect(_on_actor_defeated)
 	player.downed_state_changed.connect(_on_player_downed)
 	player.revived.connect(_on_player_revived)
@@ -477,30 +536,43 @@ func spawn_enemy(cell: Vector2i, kind: String) -> void:
 	enemy.defeated.connect(_on_actor_defeated)
 	enemies.append(enemy)
 
-func place_bomb(owner: GridActor) -> void:
+## at_cell: where the partner's device says its player was standing.
+func place_bomb(owner: GridActor, at_cell := GridActor.INVALID_CELL) -> void:
 	if owner == null or not is_instance_valid(owner) or phase != Phase.PLAYING:
 		return
-	if not owner.alive or owner.active_bombs >= owner.bomb_capacity or arena.bombs.has(owner.cell):
+	var cell := owner.cell if at_cell == GridActor.INVALID_CELL else at_cell
+	if not owner.alive or owner.active_bombs >= owner.bomb_capacity or arena.bombs.has(cell) or arena.walls.has(cell) or arena.crates.has(cell):
 		return
 	if owner is AnimalPlayer and not (owner as AnimalPlayer).is_active():
 		return
+	if sync.is_replica():
+		sync.ask_bomb(owner as AnimalPlayer)
+		return
 	var bomb: PartyBomb = BombScript.new()
+	bomb.net_id = sync.new_id()
 	bombs_root.add_child(bomb)
 	var fuse_seconds: float = BattleBalance.bomb_fuse_seconds(versus_ruleset) if game_mode == GameMode.VERSUS else BattleBalance.CLASSIC_BOMB_FUSE_SECONDS
-	bomb.setup(owner, owner.cell, arena.cell_to_world(owner.cell), owner.remote_enabled, fuse_seconds)
+	bomb.setup(owner, cell, arena.cell_to_world(cell), owner.remote_enabled, fuse_seconds)
 	if game_mode == GameMode.VERSUS and versus_map_index == 2 and owner is AnimalPlayer:
 		var animal_owner := owner as AnimalPlayer
 		if animal_owner.consume_moon_bomb_charge():
 			bomb.empower_with_moonlight(BattleBalance.MOON_BOMB_RANGE_BONUS, maximum_blast_range(), BattleBalance.MOON_BOMB_FUSE_SECONDS)
 			show_toast("月光炸弹！火力 +%d，引信缩短" % BattleBalance.MOON_BOMB_RANGE_BONUS)
-	bomb.detonated.connect(explode_bomb)
-	bomb.rolled.connect(_on_bomb_rolled)
-	arena.add_bomb(owner.cell, bomb)
+	run_bomb(bomb)
+	arena.add_bomb(cell, bomb)
 	owner.active_bombs += 1
-	owner.can_leave_bomb_cell = owner.cell
+	owner.can_leave_bomb_cell = cell
 	if owner is AnimalPlayer:
 		(owner as AnimalPlayer).show_bomb_action()
-	audio.play_place_bomb()
+	if owner.puppet:
+		# The partner heard it when they pressed the key.
+		audio.play_place_bomb()
+	else:
+		sound(&"play_place_bomb")
+
+func run_bomb(bomb: PartyBomb) -> void:
+	bomb.detonated.connect(explode_bomb)
+	bomb.rolled.connect(_on_bomb_rolled)
 
 func explode_bomb(bomb: PartyBomb) -> void:
 	if not is_instance_valid(bomb):
@@ -529,9 +601,9 @@ func explode_bomb(bomb: PartyBomb) -> void:
 		versus_explosion_depth = maxi(0, versus_explosion_depth - 1)
 		if versus_explosion_depth == 0 and versus_controller != null:
 			versus_controller.resolve_queued_flame_hits()
-	shake_strength = max(shake_strength, 12.0)
-	hud_instance.trigger_explosion_flash()
-	audio.play_explosion(empowered_explosion)
+	request_camera_shake(12.0)
+	ui(&"trigger_explosion_flash")
+	sound(&"play_explosion", [empowered_explosion])
 
 ## A kicked bomb stops in front of anyone standing in, or stepping into, the cell.
 func actor_blocks_cell(cell: Vector2i) -> bool:
@@ -555,9 +627,12 @@ func blast_direction(origin: Vector2i, cell: Vector2i) -> Vector2i:
 	return Vector2i.ZERO
 
 func kick_bomb(_actor: GridActor, bomb: PartyBomb, direction: Vector2i) -> void:
+	if sync.is_replica():
+		sync.ask_kick(bomb.cell, direction)
+		return
 	if not bomb.begin_rolling(arena, direction):
 		return
-	shake_strength = max(shake_strength, 2.5)
+	request_camera_shake(2.5)
 
 func _on_bomb_rolled(bomb: PartyBomb, previous_cell: Vector2i, new_cell: Vector2i) -> void:
 	if not is_instance_valid(bomb):
@@ -585,22 +660,33 @@ func teleport_rolling_bomb_if_needed(bomb: PartyBomb, source_cell: Vector2i) -> 
 	show_toast("弹弹菇把滚动炸弹传送到了另一侧！")
 
 func detonate_remote_bombs(owner: GridActor) -> void:
+	if sync.ask("remote"):
+		return
 	for bomb_node in bombs_root.get_children():
 		var bomb := bomb_node as PartyBomb
 		if bomb != null and bomb.placed_by == owner and bomb.is_remote:
 			bomb.detonate()
 
-func apply_flame(cell: Vector2i, distance_from_origin: int = 0, direction := Vector2i.ZERO) -> void:
+func show_flame(cell: Vector2i, distance_from_origin: int, direction: Vector2i) -> BlastFlame:
 	var flame: BlastFlame = FlameScript.new()
 	effects_root.add_child(flame)
 	flame.setup(arena.cell_to_world(cell), cell, distance_from_origin, direction, distance_from_origin == 0)
+	return flame
+
+func burn_player(player: AnimalPlayer) -> void:
+	if game_mode == GameMode.VERSUS and versus_controller != null:
+		if not sync.hold_hit(player):
+			versus_controller.queue_flame_hit(player)
+	else:
+		player.take_hit()
+
+func apply_flame(cell: Vector2i, distance_from_origin: int = 0, direction := Vector2i.ZERO) -> void:
+	var flame := show_flame(cell, distance_from_origin, direction)
+	sync.flame_shown(cell, distance_from_origin, direction)
 	for actor in players:
 		if actor.is_active() and actor.cell == cell:
 			flame.mark_actor_hit(actor)
-			if game_mode == GameMode.VERSUS and versus_controller != null:
-				versus_controller.queue_flame_hit(actor)
-			else:
-				actor.take_hit()
+			burn_player(actor)
 	for actor in enemies:
 		if actor.alive and actor.cell == cell:
 			flame.mark_actor_hit(actor)
@@ -625,10 +711,7 @@ func check_active_flame_hazards() -> void:
 			continue
 		for player in players:
 			if player.is_active() and flame.claim_actor(player):
-				if game_mode == GameMode.VERSUS and versus_controller != null:
-					versus_controller.queue_flame_hit(player)
-				else:
-					player.take_hit()
+				burn_player(player)
 		for enemy in enemies:
 			if enemy.alive and flame.claim_actor(enemy):
 				enemy.take_hit()
@@ -637,6 +720,7 @@ func check_active_flame_hazards() -> void:
 
 func spawn_pickup(cell: Vector2i, kind: String) -> void:
 	var pickup: PartyPickup = PickupScript.new()
+	pickup.net_id = sync.new_id()
 	pickups_root.add_child(pickup)
 	pickup.setup(cell, arena.cell_to_world(cell), kind)
 
@@ -667,7 +751,7 @@ func check_pickups() -> void:
 					"curse": apply_versus_curse(player)
 				GameEvents.pickup_collected.emit(player, pickup.kind)
 				pickup.queue_free()
-				audio.play_pickup()
+				sound(&"play_pickup")
 				show_toast("%s 获得 %s" % [player.display_name, pickup_name(pickup.kind)])
 				break
 
@@ -691,8 +775,8 @@ func check_enemy_contacts() -> void:
 func _on_player_downed(player: AnimalPlayer) -> void:
 	if game_mode == GameMode.VERSUS:
 		return
-	shake_strength = max(shake_strength, 6.0)
-	audio.play_defeat()
+	request_camera_shake(6.0)
+	sound(&"play_defeat")
 	show_toast("%s 倒地！队友在相邻格长按救援键。" % player.display_name)
 
 func _on_player_revived(player: AnimalPlayer) -> void:
@@ -703,12 +787,12 @@ func pickup_name(kind: String) -> String:
 
 func _on_actor_defeated(actor: GridActor) -> void:
 	GameEvents.actor_defeated.emit(actor)
-	shake_strength = max(shake_strength, 5.0)
+	request_camera_shake(5.0)
 	if actor is ForestEnemy:
 		var enemy := actor as ForestEnemy
 		score += {"sprout": 150, "runner": 250, "brute": 450}.get(enemy.enemy_kind, 100)
 	else:
-		audio.play_defeat()
+		sound(&"play_defeat")
 
 func finish_round(players_win: bool) -> void:
 	if phase != Phase.PLAYING:
@@ -716,35 +800,38 @@ func finish_round(players_win: bool) -> void:
 	phase = Phase.ROUND_OVER
 	set_gameplay_processing(false)
 	clear_round_transients()
-	hud_instance.hide_boss_status()
+	ui(&"hide_boss_status")
 	GameSession.register_score(score)
 	GameEvents.round_finished.emit(players_win)
 	if players_win:
-		audio.play_victory()
+		sound(&"play_victory")
 		show_toast("森林恢复了宁静！")
-	hud_instance.show_round_end(players_win, score)
+	ui(&"show_round_end", [players_win, score])
 
 func _on_versus_round_resolved(winner_id: int, is_draw: bool, p1_wins: int, p2_wins: int) -> void:
 	start_hit_stop(BattleBalance.PARTY_FINISH_HIT_STOP_SECONDS)
-	shake_strength = maxf(shake_strength, 8.0)
-	hud_instance.trigger_finish_flash()
+	request_camera_shake(8.0)
+	ui(&"trigger_finish_flash")
 	clear_round_transients()
 	if is_draw:
 		var draw_reason := "时间到，双方都还站着" if versus_controller != null and versus_controller.last_draw_by_timeout else "双方同时被火焰命中"
-		hud_instance.show_versus_round_result("本局平局！", "%s · 比分 %d : %d" % [draw_reason, p1_wins, p2_wins])
+		ui(&"show_versus_round_result", ["本局平局！", "%s · 比分 %d : %d" % [draw_reason, p1_wins, p2_wins]])
 		show_toast("本局平局！")
 		return
 	var winner_name: String = animal_names[p1_style] if winner_id == 1 else animal_names[p2_style]
-	hud_instance.show_versus_round_result("%s 获胜！" % winner_name, "可爱泡泡出局 · 当前比分 %d : %d" % [p1_wins, p2_wins])
+	ui(&"show_versus_round_result", ["%s 获胜！" % winner_name, "可爱泡泡出局 · 当前比分 %d : %d" % [p1_wins, p2_wins]])
 	show_toast("%s 拿下这一局！" % winner_name)
-	audio.play_round_win()
+	sound(&"play_round_win")
 
 func _on_versus_next_round_requested() -> void:
 	start_versus_round()
 
 func _on_account_stats_changed() -> void:
 	if phase == Phase.MENU and not hud_instance.is_guide_open():
-		show_main_menu()
+		if sync.is_online():
+			sync.redraw_screen()
+		else:
+			show_main_menu()
 
 func _on_versus_match_finished(winner_id: int, p1_wins: int, p2_wins: int) -> void:
 	var winner_kind: String = animal_kinds[p1_style if winner_id == 1 else p2_style]
@@ -753,7 +840,7 @@ func _on_versus_match_finished(winner_id: int, p1_wins: int, p2_wins: int) -> vo
 	set_gameplay_processing(false)
 	clear_round_transients()
 	var winner_name: String = animal_names[p1_style] if winner_id == 1 else animal_names[p2_style]
-	hud_instance.show_versus_match_end(winner_name, p1_wins, p2_wins)
+	ui(&"show_versus_match_end", [winner_name, p1_wins, p2_wins])
 
 func _on_versus_pressure_ring_requested(ring: int) -> void:
 	var cells: Array[Vector2i] = arena.add_pressure_ring(ring)
@@ -766,7 +853,7 @@ func _on_versus_pressure_ring_requested(ring: int) -> void:
 	if versus_controller != null:
 		versus_controller.handle_pressure_cells(cells)
 	request_camera_shake(4.0)
-	audio.play_sudden_death()
+	sound(&"play_sudden_death")
 
 func _on_versus_player_bubbled(player: AnimalPlayer, _seconds: float) -> void:
 	# The live countdown stays in the HUD and bubble ring; keeping a captured
@@ -774,17 +861,26 @@ func _on_versus_player_bubbled(player: AnimalPlayer, _seconds: float) -> void:
 	show_toast("%s 被困在泡泡里！快碰到泡泡补刀！" % player.display_name)
 	start_hit_stop(BattleBalance.PARTY_BUBBLE_HIT_STOP_SECONDS)
 	request_camera_shake(6.0)
-	hud_instance.trigger_bubble_flash()
-	audio.play_bubble_trap()
+	ui(&"trigger_bubble_flash")
+	sound(&"play_bubble_trap")
 
 func _on_versus_player_guarded_hit(_player: AnimalPlayer) -> void:
 	start_hit_stop(BattleBalance.PARTY_GUARD_HIT_STOP_SECONDS)
 	request_camera_shake(3.5)
-	hud_instance.trigger_guard_flash()
-	audio.play_shield_block()
+	ui(&"trigger_guard_flash")
+	sound(&"play_shield_block")
 
 func _on_versus_party_lives_changed(loser_id: int, p1_lives: int, p2_lives: int) -> void:
 	start_hit_stop(BattleBalance.PARTY_FINISH_HIT_STOP_SECONDS)
+	reset_versus_arena(sync.new_epoch())
+	var life_message := "双方各失一条命" if loser_id == 0 else "%s 失去一条命" % animal_names[p1_style if loser_id == 1 else p2_style]
+	show_toast("%s · 剩余生命 %d : %d" % [life_message, p1_lives, p2_lives])
+	sound(&"play_pickup")
+
+## A new life starts on a fresh arena, on both devices.
+func reset_versus_arena(epoch: int) -> void:
+	sync.mirror("game", &"reset_versus_arena", [epoch])
+	sync.epoch = epoch
 	clear_round_transients()
 	arena.load_layout(VersusCatalog.map_layout(versus_map_index, versus_ruleset))
 	arena.set_party_bounce_cells(VersusCatalog.bounce_cells(versus_map_index))
@@ -806,18 +902,18 @@ func _on_versus_party_lives_changed(loser_id: int, p1_lives: int, p2_lives: int)
 		player.bounce_requires_exit = false
 		player.bounce_cooldown_left = 0.0
 	hud_instance.hide_versus_round_result()
-	var life_message := "双方各失一条命" if loser_id == 0 else "%s 失去一条命" % animal_names[p1_style if loser_id == 1 else p2_style]
-	show_toast("%s · 剩余生命 %d : %d" % [life_message, p1_lives, p2_lives])
-	audio.play_pickup()
 
 func _on_versus_sudden_death_started() -> void:
 	show_toast("缩圈预警！%d 秒后从外圈开始" % ceili(BattleBalance.SUDDEN_DEATH_WARNING_SECONDS))
-	audio.play_sudden_death()
+	sound(&"play_sudden_death")
 
 func process_versus_bounce_mushrooms() -> void:
 	if versus_controller == null or arena.party_bounce_cells.size() != 2:
 		return
 	for player in players:
+		# Whoever moves a player also sends them through the mushroom.
+		if player.puppet:
+			continue
 		if not arena.party_bounce_cells.has(player.cell):
 			# Re-arm only after leaving the destination mushroom. This prevents a
 			# stationary player being bounced back and forth every cooldown cycle.
@@ -833,7 +929,11 @@ func process_versus_bounce_mushrooms() -> void:
 			player.can_leave_bomb_cell = GridActor.INVALID_CELL
 			player.bounce_cooldown_left = 0.8
 			player.bounce_requires_exit = true
-			show_toast("弹弹菇！%s 绕到了另一侧" % player.display_name)
+			if not sync.ask("bounced"):
+				bounce_toast(player)
+
+func bounce_toast(player: AnimalPlayer) -> void:
+	show_toast("弹弹菇！%s 绕到了另一侧" % player.display_name)
 
 func process_versus_flower_supply(delta: float) -> void:
 	if versus_controller == null or arena.flower_supply_cells.is_empty() or not versus_controller.allows_map_mechanics():
@@ -923,15 +1023,18 @@ func update_exit_objective() -> void:
 			return
 
 func show_toast(text: String) -> void:
+	sync.mirror("game", &"show_toast", [text])
 	hud_instance.show_toast(text)
 	toast_time = 1.8
 
 func request_camera_shake(strength: float) -> void:
+	sync.mirror("game", &"request_camera_shake", [strength])
 	shake_strength = maxf(shake_strength, strength)
 
 func start_hit_stop(duration: float) -> void:
 	if phase != Phase.PLAYING or duration <= 0.0:
 		return
+	sync.mirror("game", &"start_hit_stop", [duration])
 	hit_stop_time_left = maxf(hit_stop_time_left, duration)
 	set_gameplay_processing(false)
 

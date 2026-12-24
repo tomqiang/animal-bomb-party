@@ -19,12 +19,23 @@ Godot 4.7 的本地双人炸弹派对项目，包含合作远征、Boss 合作�
 - 程序化音乐与反馈音效、屏幕震动、发光爆炸效果、最高分本地保存。
 - 主菜单采用生成的像素森林美术；运行时图形保持可替换，正式精灵可在不动规则代码的情况下接入。
 
+## 两台设备一起玩（只有网页版）
+
+- 主菜单「双设备一起玩」打开进房界面，搭档打开同一个网页就能看到「搭档在等你」。远征、Boss 和三种对战都可以。
+- 每台设备只控制自己的角色，WASD 或方向键、F／Space／Enter、E／Shift、G 都能用。电脑对手只在一台设备时出现。
+- 先开房的那台是主机，跑全部规则；另一台只管自己角色的移动，其余照主机的来，放炸弹、踢、遥控、技能和菜单都发给主机做。
+- `scripts/net/DuoLink.gd` 通过网页的 `window.DuoGame` 收发（网站仓库 `public/games/online/godot.js`），`scripts/net/BombSync.gd` 负责快照、整局恢复、请求，以及按延迟公平判定火焰。
+- `GameController` 里两边都该看到、听到的东西要走 `ui()`、`sound()`、`status()`、`show_toast()`，不要直接调 HUD 或音频。
+- 新加的规则状态要放进 `BombSync` 里对应的 `*_VARS`，刷新后才接得上。
+- `assets/fonts/ui_font.otf` 只含用到的字，写新文案前先确认字体里有（网页上没有系统字体可补）。
+
 ## 架构边界
 
 | 目录 | 职责 |
 | --- | --- |
 | `scripts/core` | 事件总线、会话状态、输入适配器。未来的存档、设置、手柄支持放在这里。 |
 | `scripts/game` | 地图、角色、炸弹、爆炸、道具等独立玩法对象。 |
+| `scripts/net` | 两台设备一起玩：收发与同步。 |
 | `scripts/ui` | 只负责展示，不包含游戏规则。 |
 | `scenes` | 场景组合根；以后每种角色/关卡可拆为独立场景。 |
 | `data` | 关卡、Boss、对战地图与统一平衡参数。 |
@@ -40,3 +51,9 @@ Godot_v4.7.1-stable_win64_console.exe --headless --path . --script res://tests/S
 ```
 
 测试会覆盖 3 个远征关卡、Boss 初始化与团灭救援、9 种对战规则/地图组合、暂停、遥控炸弹和滚动炸弹冲突。
+
+两台设备（在一个进程里连起两份游戏；`-- slow` 模拟 100 毫秒来回延迟，也可以只跑其中几段）：
+
+```powershell
+Godot_v4.7.1-stable_win64_console.exe --headless --fixed-fps 60 --path . --script res://tests/DuoTest.gd
+```

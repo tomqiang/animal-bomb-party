@@ -5,6 +5,7 @@ extends GridActor
 
 signal downed_state_changed(player: AnimalPlayer)
 signal revived(player: AnimalPlayer)
+signal skill_activated(player: AnimalPlayer)
 
 const DOWNED_DURATION := 8.0
 const REVIVE_INVINCIBILITY := 2.0
@@ -66,6 +67,8 @@ var is_walking := false
 var last_render_direction := Vector2i.DOWN
 ## Set when the computer plays this character in versus. Null for people.
 var bot: VersusBot
+## Two devices: may hold a hit back until the other device has had its say.
+var hit_judge: Callable
 
 func _ready() -> void:
 	character_sprite = Sprite2D.new()
@@ -106,6 +109,12 @@ func _process(delta: float) -> void:
 		is_walking = false
 		update_character_animation()
 		return
+	if puppet:
+		var shown_at := position
+		puppet_move(delta)
+		is_walking = position.distance_to(shown_at) > 0.2
+		update_character_animation()
+		return
 	if bot != null:
 		bot.think(delta)
 	var move_direction: Vector2i = bot.move_direction if bot != null else InputAdapter.movement_for(player_id)
@@ -115,9 +124,7 @@ func _process(delta: float) -> void:
 	if versus_skill_enabled and skill_pressed and not skill_was_pressed and skill_cooldown_left <= 0.0:
 		activate_versus_skill()
 	skill_was_pressed = skill_pressed
-	var move_multiplier: float = 2.15 if dash_time_left > 0.0 else 1.0
-	if moonlight_boost_time_left > 0.0:
-		move_multiplier *= BattleBalance.MOONLIGHT_SPEED_MULTIPLIER
+	var move_multiplier := speed_multiplier()
 	var previous_position := position
 	var previous_face := face
 	try_move(move_direction, delta * move_multiplier)
@@ -134,6 +141,15 @@ func _process(delta: float) -> void:
 	special_was_pressed = special_pressed
 	update_character_animation()
 
+func speed_multiplier() -> float:
+	var multiplier := 2.15 if dash_time_left > 0.0 else 1.0
+	if moonlight_boost_time_left > 0.0:
+		multiplier *= BattleBalance.MOONLIGHT_SPEED_MULTIPLIER
+	return multiplier
+
+func current_speed() -> float:
+	return super.current_speed() * speed_multiplier()
+
 func is_active() -> bool:
 	return alive and not downed
 
@@ -145,6 +161,8 @@ func show_bomb_action() -> void:
 
 func take_hit() -> void:
 	if not alive or downed or invincibility_time > 0.0:
+		return
+	if hit_judge.is_valid() and hit_judge.call(self):
 		return
 	if shield_charges > 0:
 		shield_charges -= 1
@@ -208,6 +226,7 @@ func activate_versus_skill() -> void:
 		dash_time_left = 0.30
 	else:
 		skill_shield_time_left = 1.55
+	skill_activated.emit(self)
 	queue_redraw()
 
 func apply_mischief_curse() -> void:

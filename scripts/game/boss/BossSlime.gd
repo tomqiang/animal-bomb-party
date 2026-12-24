@@ -18,6 +18,10 @@ func _process(delta: float) -> void:
 	if not alive:
 		queue_redraw()
 		return
+	if puppet:
+		puppet_move(delta)
+		queue_redraw()
+		return
 	think_left -= delta
 	if think_left <= 0.0:
 		think_left = 0.48

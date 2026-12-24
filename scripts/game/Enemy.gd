@@ -36,6 +36,9 @@ func _process(delta: float) -> void:
 	if not alive:
 		return
 	queue_redraw()
+	if puppet:
+		puppet_move(delta)
+		return
 	think_time -= delta
 	bomb_time -= delta
 	if think_time <= 0.0:

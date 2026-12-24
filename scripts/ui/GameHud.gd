@@ -24,6 +24,7 @@ signal versus_items_next_requested
 signal versus_config_done_requested
 signal versus_config_reset_requested
 signal versus_opponent_next_requested
+signal duo_requested
 
 var mission_label := Label.new()
 var objective_label := Label.new()
@@ -90,6 +91,9 @@ var versus_items_button := Button.new()
 var versus_config_done_button := Button.new()
 var versus_config_reset_button := Button.new()
 var versus_opponent_button := Button.new()
+## Opens the "play on two devices" panel. Only on the website.
+var duo_button := Button.new()
+var duo_available := false
 
 func _ready() -> void:
 	layer = 10
@@ -208,7 +212,7 @@ func build_hud() -> void:
 	configure_label(help_label, 14, Color("d9f4ff"))
 	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help_label.size = Vector2(850, 27)
-	help_label.text = "P1 WASD + F/Space · 救援 E    P2 方向键 + %s · 救援 Shift    Esc 暂停 · F11 全屏" % InputAdapter.p2_bomb_key_label()
+	help_label.text = local_help_text()
 	help_panel.add_child(help_label)
 
 	configure_label(toast_label, 30, Color("fff3a8"))
@@ -394,8 +398,10 @@ func build_menu() -> void:
 	configure_menu_button(versus_items_button, _on_versus_items_pressed, "selector_warm")
 	configure_menu_button(versus_config_done_button, _on_versus_config_done_pressed, "versus")
 	configure_menu_button(versus_config_reset_button, _on_versus_config_reset_pressed, "selector")
+	configure_menu_button(duo_button, func() -> void: duo_requested.emit(), "player_one")
+	duo_button.text = "双设备一起玩"
 	configure_menu_button(versus_opponent_button, _on_versus_opponent_pressed, "player_two")
-	for button in [primary_button, level_button, p1_button, p2_button, versus_rule_button, versus_map_button, versus_config_button, versus_button, boss_button, guide_button, fullscreen_button, return_menu_button, versus_lives_button, versus_rounds_button, versus_time_button, versus_items_button, versus_config_done_button, versus_config_reset_button, versus_opponent_button]:
+	for button in [primary_button, level_button, p1_button, p2_button, versus_rule_button, versus_map_button, versus_config_button, versus_button, boss_button, guide_button, fullscreen_button, return_menu_button, versus_lives_button, versus_rounds_button, versus_time_button, versus_items_button, versus_config_done_button, versus_config_reset_button, versus_opponent_button, duo_button]:
 		overlay.add_child(button)
 	apply_main_menu_layout()
 
@@ -504,8 +510,13 @@ func apply_main_menu_layout() -> void:
 	place_menu_control(versus_config_button, Vector2(750, 692), Vector2(440, 44))
 	place_menu_control(versus_button, Vector2(750, 746), Vector2(440, 44))
 	place_menu_control(boss_button, Vector2(1300, 720), Vector2(300, 66))
-	place_menu_control(guide_button, Vector2(600, 875), Vector2(340, 56))
-	place_menu_control(fullscreen_button, Vector2(980, 875), Vector2(340, 56))
+	if duo_available:
+		place_menu_control(guide_button, Vector2(430, 875), Vector2(340, 56))
+		place_menu_control(duo_button, Vector2(790, 875), Vector2(340, 56))
+		place_menu_control(fullscreen_button, Vector2(1150, 875), Vector2(340, 56))
+	else:
+		place_menu_control(guide_button, Vector2(600, 875), Vector2(340, 56))
+		place_menu_control(fullscreen_button, Vector2(980, 875), Vector2(340, 56))
 	menu_title.add_theme_font_size_override("font_size", 50)
 	menu_detail.add_theme_font_size_override("font_size", 19)
 	menu_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -701,12 +712,24 @@ func set_secondary_buttons(is_main_menu: bool) -> void:
 	versus_map_button.visible = is_main_menu
 	versus_config_button.visible = is_main_menu
 	guide_button.visible = is_main_menu
+	duo_button.visible = is_main_menu and duo_available
 	set_versus_config_buttons(false)
 	return_menu_button.visible = false
 	fullscreen_button.visible = true
 	fullscreen_button.text = "显示设置  ·  切换全屏"
 
+## One line at the bottom about who you are and which keys you have.
+func set_duo_role(player_name: String) -> void:
+	if player_name.is_empty():
+		help_label.text = local_help_text()
+	else:
+		help_label.text = "本机是 %s · 移动 WASD 或方向键 · 炸弹 F/Space/Enter · 救援技能 E/Shift · 遥控 G" % player_name
+
+func local_help_text() -> String:
+	return "P1 WASD + F/Space · 救援 E    P2 方向键 + %s · 救援 Shift    Esc 暂停 · F11 全屏" % InputAdapter.p2_bomb_key_label()
+
 func hide_overlay() -> void:
+	guide_open = false
 	overlay.visible = false
 	help_time = 5.0
 	help_panel.visible = true

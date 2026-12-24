@@ -3,6 +3,7 @@ extends Node2D
 
 var cell := Vector2i.ZERO
 var kind := "range"
+var net_id := 0
 
 func setup(new_cell: Vector2i, world_position: Vector2, new_kind: String) -> void:
 	cell = new_cell

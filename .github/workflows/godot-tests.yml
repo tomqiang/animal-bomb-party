@@ -29,3 +29,7 @@ jobs:
         run: ./godot --headless --path . --script res://tests/PartyPacingTest.gd
       - name: Computer opponent test
         run: ./godot --headless --path . --fixed-fps 60 --script res://tests/VersusBotTest.gd
+      - name: Two devices
+        run: |
+          ./godot --headless --path . --fixed-fps 60 --script res://tests/DuoTest.gd
+          ./godot --headless --path . --fixed-fps 60 --script res://tests/DuoTest.gd -- slow

@@ -8,6 +8,7 @@ signal battle_failed
 signal toast_requested(message: String)
 signal pickup_requested(cell: Vector2i, kind: String)
 signal camera_shake_requested(strength: float)
+signal player_moved(player: AnimalPlayer)
 
 var arena: Arena
 var actors_root: Node2D
@@ -154,12 +155,16 @@ func spawn_minions(requested_count: int) -> void:
 		var spawn_cell: Vector2i = spawn_cells[(alive_count + index) % spawn_cells.size()]
 		if not arena.is_walkable(spawn_cell):
 			continue
-		var minion: BossSlime = BossSlime.new()
-		actors_root.add_child(minion)
-		minion.configure()
-		minion.setup(arena, spawn_cell)
-		minion.set_targets(players)
-		minions.append(minion)
+		add_minion(spawn_cell)
+
+func add_minion(spawn_cell: Vector2i) -> BossSlime:
+	var minion: BossSlime = BossSlime.new()
+	actors_root.add_child(minion)
+	minion.configure()
+	minion.setup(arena, spawn_cell)
+	minion.set_targets(players)
+	minions.append(minion)
+	return minion
 
 func _on_target_locked(player_id: int) -> void:
 	var name := player_name_for(player_id)
@@ -204,6 +209,7 @@ func revive_at(player: AnimalPlayer, safe_cell: Vector2i) -> void:
 	player.position = arena.cell_to_world(safe_cell)
 	player.can_leave_bomb_cell = safe_cell if arena.bombs.has(safe_cell) else GridActor.INVALID_CELL
 	player.revive()
+	player_moved.emit(player)
 
 func player_name_for(player_id: int) -> String:
 	for player in players:

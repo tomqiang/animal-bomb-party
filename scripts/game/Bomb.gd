@@ -17,6 +17,11 @@ var rolling_target := Vector2.ZERO
 var is_rolling := false
 var is_moon_empowered := false
 const ROLL_SPEED: float = 540.0
+## Two devices: the same number on both. A puppet only counts down and rolls for
+## show; the host decides when it goes off.
+var net_id := 0
+var puppet := false
+var net_position := Vector2.ZERO
 
 func setup(new_owner: GridActor, new_cell: Vector2i, world_position: Vector2, remote: bool = false, fuse_seconds: float = 2.4) -> void:
 	placed_by = new_owner
@@ -73,6 +78,9 @@ func begin_next_roll_step() -> bool:
 func _process(delta: float) -> void:
 	if exploded:
 		return
+	if puppet:
+		puppet_process(delta)
+		return
 	if is_rolling:
 		position = position.move_toward(rolling_target, ROLL_SPEED * delta)
 		if position.distance_to(rolling_target) < 1.0:
@@ -86,6 +94,17 @@ func _process(delta: float) -> void:
 	queue_redraw()
 	if not is_remote and fuse <= 0.0:
 		detonate()
+
+func puppet_process(delta: float) -> void:
+	if not is_remote:
+		fuse = maxf(0.0, fuse - delta)
+	if is_rolling:
+		net_position += Vector2(rolling_direction) * ROLL_SPEED * delta
+	if position.distance_to(net_position) > Arena.TILE_SIZE * 1.6:
+		position = net_position
+	else:
+		position = position.lerp(net_position, 1.0 - exp(-24.0 * delta))
+	queue_redraw()
 
 func detonate() -> void:
 	if exploded:
